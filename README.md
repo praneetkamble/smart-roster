@@ -2,7 +2,7 @@
 
 A browser-based roster planner for a customer-experience operations team that runs processes (CS, ACC, NDR, Retention, Returns, Reviews) for many D2C brands. It generates a monthly roster, checks it against every rule, explains each conflict, and handles changes after the roster is out.
 
-- **Live app:** https://smart-roster-praneetkamble.vercel.app
+- **Live app:** https://smart-roster-tau.vercel.app
 - **Demo video:** see the submission email (3–5 min walkthrough)
 - **Approach note:** [APPROACH.md](APPROACH.md)
 

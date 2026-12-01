@@ -29,17 +29,18 @@ export function RosterGrid({
   onSelect: (s: Selection) => void;
 }) {
   const dates = monthDates(roster.year, roster.month);
-  const cols = `minmax(170px, 210px) repeat(${dates.length}, minmax(26px, 1fr))`;
+  const cols = `var(--rh-w) repeat(${dates.length}, minmax(26px, 1fr))`;
   return (
     <div className="grid-wrap">
       <div className="grid" style={{ gridTemplateColumns: cols }}>
-        <div className="gh gh-corner">Employee / process</div>
+        <div className="gh gh-corner">{roster.year}-{String(roster.month).padStart(2, '0')}</div>
         {dates.map((d) => {
           const wd = weekday(d);
           const ph = holidayName(ix.ds, d);
           return (
             <button
               key={d}
+              data-testid={`day-${d}`}
               className={`gh ${wd === 0 ? 'sun' : ''} ${ph ? 'hol' : ''} ${selection.date === d && !selection.empId ? 'sel' : ''}`}
               title={ph ? `${ph} (public holiday)` : `${WEEKDAY_SHORT[wd]} ${parseISO(d).d}: who is working?`}
               onClick={() => onSelect({ date: d })}
@@ -70,7 +71,7 @@ function renderRow(ix: Index, r: Roster, row: GridRow, dates: ISODate[], sel: Se
     if (!e || !r.cells[row.empId]) return null;
     return (
       <>
-        <button className={`rh ${sel.empId === e.id && !sel.date ? 'sel' : ''}`} onClick={() => onSelect({ empId: e.id })}>
+        <button data-testid={`row-${e.id}`} className={`rh ${sel.empId === e.id && !sel.date ? 'sel' : ''}`} onClick={() => onSelect({ empId: e.id })}>
           <span className="rh-name">
             {e.name}
             {e.isLead && <em className="tag">Lead</em>}
@@ -78,7 +79,7 @@ function renderRow(ix: Index, r: Roster, row: GridRow, dates: ISODate[], sel: Se
           {row.sub && <span className="rh-sub">{row.sub}</span>}
         </button>
         {dates.map((d) => {
-          const c = r.cells[row.empId][d];
+          const c = r.cells[row.empId][d] ?? { s: 'W' as const };
           const selected = sel.empId === row.empId && sel.date === d;
           const cls = c.s === 'W' ? (c.covers?.length ? 'c-cover' : 'c-w') : `c-${c.s.toLowerCase()}`;
           const title =
@@ -90,6 +91,8 @@ function renderRow(ix: Index, r: Roster, row: GridRow, dates: ISODate[], sel: Se
           return (
             <button
               key={d}
+              data-testid={`cell-${row.empId}-${d}`}
+              data-status={c.s}
               className={`gc ${cls} ${selected ? 'sel' : ''} ${c.locked ? 'locked' : ''}`}
               title={`${e.name} · ${d}: ${title}${c.locked ? ' (manually set)' : ''}`}
               onClick={() => onSelect({ empId: row.empId, date: d })}
@@ -112,16 +115,17 @@ function renderRow(ix: Index, r: Roster, row: GridRow, dates: ISODate[], sel: Se
           const need = ix.requiredFor(row.key, d);
           if (!need)
             return (
-              <div key={d} className="cv cv-closed" title="Closed (not an operating day)">
+              <div key={d} data-testid={`cov-${row.key}-${d}`} className="cv cv-closed" title="Closed (not an operating day)">
                 –
               </div>
             );
           const have = coverers(ix, r, row.key, d);
-          const ok = have.length >= need;
+          const cls = have.length === 0 ? 'cv-zero' : have.length < need ? 'cv-short' : have.length > need ? 'cv-surplus' : 'cv-ok';
           return (
             <button
               key={d}
-              className={`cv ${ok ? 'cv-ok' : 'cv-gap'}`}
+              data-testid={`cov-${row.key}-${d}`}
+              className={`cv ${cls}`}
               title={`${ix.bpLabel(row.key)} ${d}: ${have.length}/${need}${have.length ? ` (${have.map((h) => ix.empName(h.id) + (h.asBackup ? ' as backup' : '')).join(', ')})` : ''}`}
               onClick={() => onSelect({ date: d })}
             >
@@ -137,16 +141,16 @@ function renderRow(ix: Index, r: Roster, row: GridRow, dates: ISODate[], sel: Se
     <>
       <div className="rh rh-cov">
         <span className="rh-name">{row.label}</span>
-        <span className="rh-sub">processes short that day</span>
+        <span className="rh-sub">processes short per day</span>
       </div>
       {dates.map((d) => {
         const short = row.keys.filter((k) => {
           const need = ix.requiredFor(k, d);
-          return need > 0 && ix.primaries(k).length > 0 && coverers(ix, r, k, d).length < need;
+          return need > 0 && coverers(ix, r, k, d).length < need;
         }).length;
         return (
-          <button key={d} className={`cv ${short ? 'cv-gap' : 'cv-ok'}`} onClick={() => onSelect({ date: d })} title={`${short} process(es) short`}>
-            {short || '✓'}
+          <button key={d} data-testid={`health-${d}`} className={`cv health ${short ? 'cv-zero' : 'cv-ok'}`} onClick={() => onSelect({ date: d })} title={short ? `${short} process(es) short on this day` : 'All operating processes covered'}>
+            {short || ''}
           </button>
         );
       })}

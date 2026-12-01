@@ -15,12 +15,14 @@ const TYPE_LABEL: Record<string, string> = {
   CONSECUTIVE_DAYS: 'Long stretch',
   PREFERENCE_NOT_MET: 'Preference not met',
   HOLIDAY_WORKED: 'Holiday worked',
+  INVALID_RULE: 'Invalid rule',
+  UNRECORDED_ABSENCE: 'Unrecorded absence',
 };
 
 export function IssueCard({ issue, compact }: { issue: Issue; compact?: boolean }) {
   const { roster, dispatch } = useStore();
   return (
-    <div className={`issue sev-${issue.severity.toLowerCase()} ${compact ? 'compact' : ''}`}>
+    <div data-testid="issue" className={`issue sev-${issue.severity.toLowerCase()} ${compact ? 'compact' : ''}`}>
       <div className="issue-h">
         <span className={`sev sev-${issue.severity.toLowerCase()}`}>{issue.severity === 'ERROR' ? 'Must fix' : issue.severity === 'WARNING' ? 'Warning' : 'Info'}</span>
         <span className="issue-type">{TYPE_LABEL[issue.type]}</span>
@@ -43,6 +45,7 @@ export function IssueCard({ issue, compact }: { issue: Issue; compact?: boolean 
               </div>
               <button
                 className="btn sm"
+                data-testid="apply-fix"
                 onClick={() => dispatch({ type: 'setRoster', roster: { ...applyAction(roster, s.action), status: 'DRAFT' }, log: `Applied fix: ${s.label} (${issue.title})`, keepVersion: true })}
               >
                 Apply

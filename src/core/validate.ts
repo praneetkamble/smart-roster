@@ -1,7 +1,7 @@
 import { weekOwesOff, WEEKDAY_SHORT, fmtDate, monthDates, monthWeeks, weekday } from './dates';
-import { CALENDAR_SHORT, Index, cellOf, coverers, dutiesOn, holidayName, isHoliday } from './model';
+import { CALENDAR_SHORT, Index, cellOf, coverers, dutiesOn, holidayName, isHoliday, ruleHoursValid } from './model';
 import { applyAction } from './actions';
-import type { Dataset, ISODate, Issue, Roster, Suggestion } from './types';
+import type { Action, Dataset, ISODate, Issue, Roster, Suggestion } from './types';
 import { splitBp } from './types';
 
 const STATUS_WORD: Record<string, string> = {
@@ -13,6 +13,13 @@ const STATUS_WORD: Record<string, string> = {
 
 export interface ValidateOptions {
   suggestions?: boolean;
+  /**
+   * Restrict roster checks to these dates (coverage) and employees
+   * (per-person checks). Data-level checks are skipped. Used to score a fix
+   * that only touches those cells: the change in error count is exact,
+   * because nothing outside the scope can change.
+   */
+  scope?: { dates: ISODate[]; employees: string[] };
 }
 
 /**
@@ -22,12 +29,32 @@ export interface ValidateOptions {
  */
 export function validate(ds: Dataset, r: Roster, opts: ValidateOptions = {}): Issue[] {
   const ix = new Index(ds);
-  const dates = monthDates(r.year, r.month);
+  const allDates = monthDates(r.year, r.month);
+  const scope = opts.scope;
+  const dates = scope ? allDates.filter((d) => scope.dates.includes(d)) : allDates;
   const issues: Issue[] = [];
-  const emps = ix.activeEmployees().filter((e) => r.cells[e.id]);
+  const emps = ix.activeEmployees().filter((e) => r.cells[e.id] && (!scope || scope.employees.includes(e.id)));
 
   // --- Data-level checks -------------------------------------------------
-  for (const rule of ds.rules) {
+  if (!scope) for (const rule of ds.rules) {
+    const key0 = `${rule.brandId}|${rule.processId}`;
+    const problems: string[] = [];
+    if (!ruleHoursValid(rule)) problems.push(`working hours ${rule.shiftStart || '(blank)'}–${rule.shiftEnd || '(blank)'} are not a valid same-day window`);
+    const nums = [rule.minStaff, ...Object.values(rule.minStaffByWeekday), ...rule.dateOverrides.map((o) => o.minStaff)];
+    if (nums.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0 || !Number.isInteger(n))) problems.push('a minimum staff value is not a whole number of 0 or more');
+    if (!ix.brandById.has(rule.brandId) || !ix.processById.has(rule.processId)) problems.push('it points to a brand or process that no longer exists');
+    if (problems.length)
+      issues.push({
+        id: `RULE:${rule.id}`,
+        type: 'INVALID_RULE',
+        severity: 'ERROR',
+        brandId: rule.brandId,
+        processId: rule.processId,
+        title: `${ix.bpLabel(key0)} has an invalid rule`,
+        explanation: `The rule can't be used as configured: ${problems.join('; ')}. Fix it under Brands & rules.`,
+      });
+  }
+  if (!scope) for (const rule of ds.rules) {
     const key = `${rule.brandId}|${rule.processId}`;
     if (!ix.primaries(key).length) {
       const needsDays = dates.filter((d) => ix.requiredFor(key, d) > 0).length;
@@ -43,7 +70,7 @@ export function validate(ds: Dataset, r: Roster, opts: ValidateOptions = {}): Is
         });
     }
   }
-  for (const e of emps) {
+  if (!scope) for (const e of emps) {
     const total = ds.assignments
       .filter((a) => a.employeeId === e.id && a.role === 'PRIMARY')
       .reduce((s, a) => s + a.allocationPct, 0);
@@ -107,7 +134,7 @@ export function validate(ds: Dataset, r: Roster, opts: ValidateOptions = {}): Is
       issues.push(issue);
     }
   }
-  for (const [k, keys] of gapKeysByEmpDay) {
+  if (!scope) for (const [k, keys] of gapKeysByEmpDay) {
     const brands = [...new Set(keys.map((x) => splitBp(x).brandId))];
     if (brands.length < 2) continue;
     const [empId, d] = k.split('|');
@@ -128,7 +155,7 @@ export function validate(ds: Dataset, r: Roster, opts: ValidateOptions = {}): Is
     const row = r.cells[e.id];
     // Shift windows that cannot fit in one working day.
     const shiftGroups = new Map<string, ISODate[]>();
-    for (const d of dates) {
+    for (const d of allDates) {
       const duties = dutiesOn(ix, r, e.id, d);
       const span = ix.shiftSpan(duties);
       if (span && span.hours > ds.settings.maxShiftHours) {
@@ -156,7 +183,7 @@ export function validate(ds: Dataset, r: Roster, opts: ValidateOptions = {}): Is
       });
     }
 
-    for (const d of dates) {
+    for (const d of allDates) {
       const c = row[d];
       if (!c) continue;
       if (c.s === 'W' && ix.leaveOn(e.id, d))
@@ -178,6 +205,36 @@ export function validate(ds: Dataset, r: Roster, opts: ValidateOptions = {}): Is
           date: d,
           title: `${e.name} is rostered on an approved comp-off (${fmtDate(d)})`,
           explanation: 'Approved comp-offs are treated like leave. Remove the comp-off or mark the day CO.',
+        });
+      if (c.s === 'PH' && !isHoliday(ds, d))
+        issues.push({
+          id: `PHX:${e.id}:${d}`,
+          type: 'UNRECORDED_ABSENCE',
+          severity: 'ERROR',
+          employeeId: e.id,
+          date: d,
+          title: `${e.name} is marked holiday-off on ${fmtDate(d)}, which is not a public holiday`,
+          explanation: 'Add the date under Leave & holidays, or set the day to working / weekly off / leave.',
+        });
+      if (c.s === 'L' && !ix.leaveOn(e.id, d))
+        issues.push({
+          id: `LX:${e.id}:${d}`,
+          type: 'UNRECORDED_ABSENCE',
+          severity: 'WARNING',
+          employeeId: e.id,
+          date: d,
+          title: `${e.name} is shown on leave on ${fmtDate(d)} but no leave is on record`,
+          explanation: 'Usually the leave was cancelled after the roster was made. Set the day back to working, or record the leave.',
+        });
+      if (c.s === 'CO' && !ix.compOffOn(e.id, d))
+        issues.push({
+          id: `COX:${e.id}:${d}`,
+          type: 'UNRECORDED_ABSENCE',
+          severity: 'WARNING',
+          employeeId: e.id,
+          date: d,
+          title: `${e.name} is shown on comp-off on ${fmtDate(d)} but no comp-off is on record`,
+          explanation: 'Record the comp-off under Leave & holidays, or set the day back to working.',
         });
       if (c.covers?.length && c.s !== 'W')
         issues.push({
@@ -242,7 +299,7 @@ export function validate(ds: Dataset, r: Roster, opts: ValidateOptions = {}): Is
     }
 
     let run = 0;
-    for (const d of dates) {
+    for (const d of allDates) {
       run = row[d]?.s === 'W' ? run + 1 : 0;
       if (run === ds.settings.maxConsecutiveDays + 1)
         issues.push({
@@ -331,9 +388,14 @@ export function suggestFixes(ds: Dataset, ix: Index, r: Roster, d: ISODate, key:
       action: { kind: 'ADD_COVER', employeeId: lead, date: d, bpKey: key },
     });
 
-  const before = errorCount(validate(ds, r));
-  return out.slice(0, 5).map((s) => {
-    const after = errorCount(validate(ds, applyAction(r, s.action)));
-    return { ...s, errorDelta: after - before };
-  }).sort((a, b) => (a.errorDelta ?? 0) - (b.errorDelta ?? 0));
+  return out
+    .slice(0, 5)
+    .map((s) => ({ ...s, errorDelta: errorDelta(ds, r, s.action) }))
+    .sort((a, b) => (a.errorDelta ?? 0) - (b.errorDelta ?? 0));
+}
+
+/** Exact change in error count if an action is applied (scoped re-check of the touched cells). */
+export function errorDelta(ds: Dataset, r: Roster, a: Action): number {
+  const scope = a.kind === 'ADD_COVER' ? { dates: [a.date], employees: [a.employeeId] } : { dates: [a.from, a.to], employees: [a.employeeId] };
+  return errorCount(validate(ds, applyAction(r, a), { scope })) - errorCount(validate(ds, r, { scope }));
 }

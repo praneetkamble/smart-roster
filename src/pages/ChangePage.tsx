@@ -3,7 +3,8 @@ import { Index, autoResolve, coverers, errorCount, fmtDate, inRange, markUnavail
 import type { Issue, LeaveType } from '../core';
 import { useStore } from '../store';
 import { IssueCard } from '../components/IssueCard';
-import { MonthBar } from './RosterPage';
+import { FormMsg } from '../components/ui';
+import { MonthHeader } from '../components/MonthHeader';
 
 interface Impact {
   empId: string;
@@ -14,35 +15,50 @@ interface Impact {
 }
 
 export function ChangePage() {
+  const { state } = useStore();
+  // Remount per month so the date pickers reset to the month being viewed.
+  return <ChangeInner key={state.month} />;
+}
+
+function ChangeInner() {
   const { state, roster, dispatch, issues } = useStore();
   const ix = useMemo(() => new Index(state.ds), [state.ds]);
   const dates = roster ? monthDates(roster.year, roster.month) : [];
-  const [empId, setEmpId] = useState('e-priya');
+  const active = state.ds.employees.filter((e) => e.active);
+  const [empSel, setEmpId] = useState('e-priya');
+  const empId = active.some((e) => e.id === empSel) ? empSel : active[0]?.id ?? '';
   const [start, setStart] = useState(dates[9] ?? '');
   const [end, setEnd] = useState(dates[9] ?? '');
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [type, setType] = useState<LeaveType>('SICK');
   const [impact, setImpact] = useState<Impact | null>(null);
 
   if (!roster)
     return (
       <div className="page">
-        <MonthBar />
+        <MonthHeader />
         <div className="empty">Generate a roster first.</div>
       </div>
     );
 
   const apply = () => {
-    if (!start || !end || end < start) return;
+    if (!empId) return setMsg({ kind: 'err', text: 'Pick an employee.' });
+    if (!start || !end) return setMsg({ kind: 'err', text: 'Pick both dates.' });
+    if (end < start) return setMsg({ kind: 'err', text: '"To" must be on or after "From".' });
+    if (start < dates[0] || end > dates[dates.length - 1]) return setMsg({ kind: 'err', text: `Dates must be inside ${fmtDate(dates[0])} – ${fmtDate(dates[dates.length - 1])}. Switch month for other dates.` });
+    if (!roster.cells[empId]) return setMsg({ kind: 'err', text: `${ix.empName(empId)} isn't on this month's roster yet. Regenerate first.` });
+    const already = dates.filter((d) => inRange(d, start, end)).every((d) => ['L'].includes(roster.cells[empId][d]?.s));
+    if (already) return setMsg({ kind: 'err', text: `${ix.empName(empId)} is already on leave for all of those days.` });
+    setMsg(null);
     const res = markUnavailable(state.ds, roster, empId, start, end, type, 'Reported after roster was generated');
-    dispatch({ type: 'setDs', ds: res.ds, log: `${ix.empName(empId)} unavailable ${start} → ${end} (${type.toLowerCase()})` });
-    dispatch({ type: 'setRoster', roster: { ...res.roster, status: 'DRAFT' }, log: undefined });
+    dispatch({ type: 'setBoth', ds: res.ds, roster: { ...res.roster, status: 'DRAFT' }, log: `${ix.empName(empId)} unavailable ${start} → ${end} (${type.toLowerCase()})` });
     setImpact({ empId, start, end, newIssues: res.newIssues, resolved: res.resolvedIssues.length });
   };
 
   const fixThese = () => {
     if (!impact) return;
     const res = autoResolve(state.ds, roster, monthDates(roster.year, roster.month).filter((d) => inRange(d, impact.start, impact.end)));
-    dispatch({ type: 'setRoster', roster: { ...res.roster, status: 'DRAFT' }, keepVersion: true, log: res.applied.length ? `Resolved change: ${res.applied.join('; ')}` : 'No safe automatic fix for this change' });
+    dispatch({ type: 'setRoster', roster: res.applied.length ? { ...res.roster, status: 'DRAFT' } : roster, keepVersion: true, log: res.applied.length ? `Resolved change: ${res.applied.join('; ')}` : 'No safe automatic fix for this change; the remaining options need a decision' });
   };
 
   const rows = impact
@@ -60,17 +76,17 @@ export function ChangePage() {
 
   return (
     <div className="page">
-      <MonthBar />
+      <MonthHeader />
       <div className="two-col">
         <section className="card">
-          <h3>Report a change</h3>
+          <div className="section-h">Report a change</div>
           <p className="muted small">
             Mark someone unavailable after the roster is out. Only the affected days change; the rest of the month stays as it is, so nobody else is reshuffled without a reason.
           </p>
           <div className="form">
             <label>Employee
               <select value={empId} onChange={(e) => setEmpId(e.target.value)} data-testid="chg-emp">
-                {state.ds.employees.filter((e) => e.active).map((e) => (
+                {active.map((e) => (
                   <option key={e.id} value={e.id}>{e.name} — {ix.primaryKeys(e.id).map((k) => ix.bpLabel(k)).join(', ') || 'no primary work'}</option>
                 ))}
               </select>
@@ -86,6 +102,7 @@ export function ChangePage() {
                 </select>
               </label>
             </div>
+            <FormMsg msg={msg} />
             <button className="btn primary" onClick={apply} data-testid="chg-apply">Mark unavailable and check impact</button>
           </div>
           <h4>Recent changes</h4>
@@ -96,7 +113,7 @@ export function ChangePage() {
           </ul>
         </section>
         <section className="card" data-testid="impact">
-          <h3>Impact</h3>
+          <div className="section-h">Impact</div>
           {!impact ? (
             <p className="muted">The coverage check for the chosen days will show here.</p>
           ) : (

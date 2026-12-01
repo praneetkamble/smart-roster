@@ -3,3 +3,5 @@ dist
 *.log
 .vercel
 .DS_Store
+test-results
+playwright-report

@@ -1,33 +1,34 @@
 import { initialState, useStore } from '../store';
+import { IntInput } from '../components/ui';
 import type { Settings } from '../core';
 
-const FIELDS: { k: keyof Settings; label: string; help: string }[] = [
-  { k: 'maxShiftHours', label: 'Longest working day (hours)', help: 'If the earliest start and latest end of someone\'s processes on a day are further apart than this, it is flagged as incompatible shifts.' },
-  { k: 'maxConsecutiveDays', label: 'Max consecutive working days', help: 'Longer stretches are flagged as a warning.' },
-  { k: 'maxBackupCoversPerDay', label: 'Max extra processes a backup can absorb per day', help: 'Limits how many brand-processes one person covers on top of their own work.' },
+const FIELDS: { k: keyof Settings; label: string; help: string; min: number; max: number }[] = [
+  { k: 'maxShiftHours', label: 'Longest working day (hours)', help: 'If the earliest start and latest end of someone\'s processes on a day are further apart than this, it is flagged as incompatible shifts.', min: 1, max: 24 },
+  { k: 'maxConsecutiveDays', label: 'Max consecutive working days', help: 'Longer stretches are flagged as a warning.', min: 1, max: 31 },
+  { k: 'maxBackupCoversPerDay', label: 'Max extra processes a backup can absorb per day', help: 'Limits how many brand-processes one person covers on top of their own work.', min: 0, max: 5 },
 ];
 
 export function SettingsPage() {
   const { state, updateDs, dispatch } = useStore();
   return (
     <div className="page">
-      <div className="page-h"><h2>Settings</h2></div>
+      <div className="page-h"><div><div className="eyebrow">Configuration</div><h2>Settings</h2></div></div>
       <div className="two-col">
         <section className="card">
-          <h3>Scheduling limits</h3>
+          <div className="section-h">Scheduling limits</div>
           <div className="form">
             {FIELDS.map((f) => (
               <label key={f.k}>
                 {f.label}
-                <input type="number" min={0} value={state.ds.settings[f.k]} onChange={(e) => updateDs((d) => ({ ...d, settings: { ...d.settings, [f.k]: Number(e.target.value) } }), `Setting changed: ${f.label} → ${e.target.value}`)} />
-                <span className="muted small">{f.help}</span>
+                <IntInput className="num-in" min={f.min} max={f.max} value={state.ds.settings[f.k]} data-testid={`set-${f.k}`} onCommit={(v) => updateDs((d) => ({ ...d, settings: { ...d.settings, [f.k]: v ?? f.min } }), `Setting changed: ${f.label} → ${v}`)} />
+                <span className="meta">{f.help}</span>
               </label>
             ))}
           </div>
         </section>
         <section className="card">
-          <h3>Data</h3>
-          <p className="muted small">Everything is stored in this browser (localStorage). Nothing is sent to a server.</p>
+          <div className="section-h">Data</div>
+          <p className="meta">Everything is stored in this browser (localStorage). Nothing is sent to a server.</p>
           <div className="row">
             <button
               className="btn"
@@ -41,7 +42,7 @@ export function SettingsPage() {
             >
               Download data (JSON)
             </button>
-            <button className="btn bad" data-testid="reset" onClick={() => { if (confirm('Replace everything with the sample data?')) dispatch({ type: 'replace', state: initialState() }); }}>
+            <button className="btn bad" data-testid="reset" onClick={() => { if (window.confirm('Replace everything with the sample data? Your changes in this browser will be lost.')) { dispatch({ type: 'replace', state: initialState() }); window.location.hash = '#/roster'; } }}>
               Reset sample data
             </button>
           </div>

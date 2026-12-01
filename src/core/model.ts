@@ -48,6 +48,12 @@ export function required(ds: Dataset, rule: CoverageRule, date: ISODate): number
   return byWd ?? rule.minStaff;
 }
 
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Working hours must be HH:MM and end after start (overnight windows are not modelled). */
+export function ruleHoursValid(r: CoverageRule) {
+  return HHMM.test(r.shiftStart) && HHMM.test(r.shiftEnd) && minutes(r.shiftEnd) > minutes(r.shiftStart);
+}
+
 /** Precomputed lookups used by the generator and validator. */
 export class Index {
   readonly ds: Dataset;
@@ -121,7 +127,7 @@ export class Index {
    * must staff today. Returns the span in hours.
    */
   shiftSpan(keys: string[]): { start: number; end: number; hours: number } | null {
-    const rules = keys.map((k) => this.ruleByKey.get(k)).filter(Boolean) as CoverageRule[];
+    const rules = (keys.map((k) => this.ruleByKey.get(k)).filter(Boolean) as CoverageRule[]).filter(ruleHoursValid);
     if (!rules.length) return null;
     const start = Math.min(...rules.map((r) => minutes(r.shiftStart)));
     const end = Math.max(...rules.map((r) => minutes(r.shiftEnd)));
@@ -138,6 +144,8 @@ export function coverers(ix: Index, r: Roster, key: string, date: ISODate): { id
   const out: { id: string; asBackup: boolean }[] = [];
   for (const id of ix.primaries(key)) if (cellOf(r, id, date)?.s === 'W') out.push({ id, asBackup: false });
   for (const [empId, days] of Object.entries(r.cells)) {
+    // People removed or deactivated after the roster was built no longer count.
+    if (!ix.empById.get(empId)?.active) continue;
     const c = days[date];
     if (c?.s === 'W' && c.covers?.includes(key) && !out.some((o) => o.id === empId)) out.push({ id: empId, asBackup: true });
   }
@@ -149,7 +157,7 @@ export function dutiesOn(ix: Index, r: Roster, empId: string, date: ISODate): st
   const c = cellOf(r, empId, date);
   if (!c || c.s !== 'W') return [];
   const keys = ix.primaryKeys(empId).filter((k) => ix.requiredFor(k, date) > 0);
-  for (const k of c.covers ?? []) if (!keys.includes(k)) keys.push(k);
+  for (const k of c.covers ?? []) if (!keys.includes(k) && ix.ruleByKey.has(k)) keys.push(k);
   return keys;
 }
 

@@ -1,7 +1,7 @@
-import { inRange, monthDates } from './dates';
-import { cloneRoster } from './model';
+import { addDays, inRange, monthDates } from './dates';
+import { Index, cloneRoster } from './model';
 import { applyAction } from './actions';
-import { errorCount, validate } from './validate';
+import { suggestFixes, validate } from './validate';
 import type { Dataset, ISODate, Issue, LeaveType, Roster } from './types';
 
 export interface ChangeResult {
@@ -57,23 +57,36 @@ export function markUnavailable(
  * manager.
  */
 export function autoResolve(ds: Dataset, r: Roster, onlyDates?: ISODate[]): { roster: Roster; applied: string[] } {
+  const ix = new Index(ds);
   let cur = r;
   const applied: string[] = [];
-  for (let guard = 0; guard < 200; guard++) {
-    const issues = validate(ds, cur, { suggestions: true });
-    const base = errorCount(issues);
-    const gap = issues.find(
-      (i) =>
-        (i.type === 'COVERAGE_GAP' || i.type === 'UNDERSTAFFED') &&
-        (!onlyDates || onlyDates.includes(i.date!)) &&
-        i.suggestions?.some((s) => s.safe && (s.errorDelta ?? 0) < 0),
+  const tried = new Set<string>();
+  for (let guard = 0; guard < 500; guard++) {
+    const gaps = validate(ds, cur).filter(
+      (i) => (i.type === 'COVERAGE_GAP' || i.type === 'UNDERSTAFFED') && !tried.has(i.id) && (!onlyDates || onlyDates.includes(i.date!)),
     );
+    const gap = gaps[0];
     if (!gap) break;
-    const s = gap.suggestions!.find((x) => x.safe && (x.errorDelta ?? 0) < 0)!;
-    const next = applyAction(cur, s.action);
-    if (errorCount(validate(ds, next)) >= base) break;
-    cur = next;
-    applied.push(`${gap.title}: ${s.label}`);
+    const key = `${gap.brandId}|${gap.processId}`;
+    const fix = suggestFixes(ds, ix, cur, gap.date!, key).find((s) => s.safe && (s.errorDelta ?? 0) < 0);
+    if (!fix) {
+      tried.add(gap.id);
+      continue;
+    }
+    cur = applyAction(cur, fix.action);
+    applied.push(`${gap.title}: ${fix.label}`);
   }
   return { roster: cur, applied };
+}
+
+/** Removes one day from an employee's leave, splitting the leave if needed. */
+export function cancelLeaveDay(ds: Dataset, employeeId: string, date: ISODate): Dataset {
+  const leaves = ds.leaves.flatMap((l) => {
+    if (l.employeeId !== employeeId || !inRange(date, l.start, l.end)) return [l];
+    const out = [];
+    if (l.start < date) out.push({ ...l, id: `${l.id}a`, end: addDays(date, -1) });
+    if (l.end > date) out.push({ ...l, id: `${l.id}b`, start: addDays(date, 1) });
+    return out;
+  });
+  return { ...ds, leaves, compOffs: ds.compOffs.filter((c) => !(c.employeeId === employeeId && c.date === date)) };
 }

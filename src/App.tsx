@@ -19,13 +19,16 @@ const PAGES = [
   { id: 'settings', label: 'Settings', el: SettingsPage },
 ] as const;
 
-const current = () => window.location.hash.replace('#/', '') || 'roster';
+const current = () => window.location.hash.replace(/^#\/?/, '') || 'roster';
 
 function Shell() {
   const [page, setPage] = useState(current());
-  const { issues, state, roster } = useStore();
+  const { issues, roster } = useStore();
   useEffect(() => {
-    const on = () => setPage(current());
+    const on = () => {
+      setPage(current());
+      window.scrollTo(0, 0);
+    };
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -33,31 +36,28 @@ function Shell() {
   const errs = errorCount(issues);
   return (
     <div className="app">
-      <aside className="side">
-        <div className="brandmark">
-          <div className="logo">SR</div>
-          <div>
-            <div className="app-name">Smart Roster</div>
-            <div className="muted small">Operations planning</div>
-          </div>
-        </div>
-        <nav>
+      <header className="masthead">
+        <a className="wordmark" href="#/roster" aria-label="Smart Roster home">
+          <span className="wm-mark" aria-hidden="true">
+            <i /><i /><i /><i />
+          </span>
+          <span className="wm-text">
+            Smart Roster<small>Ops planning</small>
+          </span>
+        </a>
+        <nav className="topnav" aria-label="Sections">
           {PAGES.map((p) => (
-            <a key={p.id} href={`#/${p.id}`} className={P.id === p.id ? 'on' : ''} data-testid={`nav-${p.id}`}>
+            <a key={p.id} href={`#/${p.id}`} className={P.id === p.id ? 'on' : ''} aria-current={P.id === p.id ? 'page' : undefined} data-testid={`nav-${p.id}`}>
               {p.label}
-              {p.id === 'issues' && roster && <span className={`badge ${errs ? 'bad' : 'good'}`}>{errs}</span>}
+              {p.id === 'issues' && roster && <span className={`count ${errs ? 'bad' : 'ok'}`} data-testid="nav-errors">{errs}</span>}
             </a>
           ))}
         </nav>
-        <div className="side-foot muted small">
-          {state.ds.employees.filter((e) => e.active).length} people · {state.ds.brands.length} brands · {state.ds.pods.length} pods
-          <br />
-          Data is saved in this browser.
-        </div>
-      </aside>
+      </header>
       <main className="main">
         <P.el />
       </main>
+      <footer className="foot">Data is stored in this browser only · Sample brands and people are fictional</footer>
     </div>
   );
 }

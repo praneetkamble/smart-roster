@@ -13,7 +13,8 @@ The app opens with sample data and a generated December 2026 roster. Everything 
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # scheduler unit tests (vitest)
+npm test           # scheduler unit tests (vitest, 74 tests)
+npm run test:e2e   # browser tests (Playwright, 36 tests × desktop 1440 px + mobile 390 px)
 npm run build      # production build in dist/
 ```
 
@@ -69,6 +70,8 @@ src/core/            pure TypeScript scheduler (no React)
   seed.ts            sample data
   __tests__/         vitest unit tests
 src/pages, src/components   React UI
+e2e/                 Playwright tests (fail on any console error)
+QA_CHECKLIST.md      every feature and the test that covers it
 ```
 
 ## Tell us how you think
@@ -99,7 +102,7 @@ I automated the mechanical parts: building the month, placing weekly offs, using
 
 **7. If the company doubled its team and brand count, what would you change about your solution?**
 
-I tested this by doubling the sample data to 64 people and 48 brands. Checking a roster still takes about 30 ms. Generating a month goes from about 0.3–0.4 s to about 2 s, because the weekly-off step re-scores everyone after each placement. So I'd cache those scores and only re-score people who share a brand or backup with the person just placed. The bigger change is storage and sharing. I'd move data to a real database with logins, roles (ops manager, pod lead) and an approval step, so several people can work on the same roster. I'd also make validation incremental, re-checking only the days and processes a change touches. If the rules grew more complex (skills, multiple shifts per day, fairness across months), I'd replace the greedy weekly-off step with a constraint solver such as OR-Tools CP-SAT and keep the same validator in front of it.
+I tested this by doubling the sample data to 64 people and 48 brands. Checking a roster still takes about 40 ms (about 85 ms with every suggested fix simulated). Generating a month goes from about 0.4 s to 2–2.7 s, because the weekly-off step re-scores everyone after each placement. So I'd cache those scores and only re-score people who share a brand or backup with the person just placed. The bigger change is storage and sharing. I'd move data to a real database with logins, roles (ops manager, pod lead) and an approval step, so several people can work on the same roster. I'd also make validation incremental, re-checking only the days and processes a change touches. If the rules grew more complex (skills, multiple shifts per day, fairness across months), I'd replace the greedy weekly-off step with a constraint solver such as OR-Tools CP-SAT and keep the same validator in front of it.
 
 **8. If you had one additional week to work on this, what would you improve first?**
 

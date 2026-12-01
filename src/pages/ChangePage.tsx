@@ -120,7 +120,7 @@ export function ChangePage() {
               </table>
               <div className="impact-sum">
                 {rows.every((r) => !r.need || r.ok)
-                  ? 'The remaining team still meets every minimum on these days. No action needed.'
+                  ? 'Every minimum is met on these days, by the remaining team and any backups shown above.'
                   : `${impact.newIssues.filter((i) => i.severity === 'ERROR').length} new must-fix issue(s). Month total now ${errorCount(issues)}.`}
               </div>
               {live.some((i) => i.severity === 'ERROR') && (
